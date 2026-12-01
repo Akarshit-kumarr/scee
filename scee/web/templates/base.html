@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-role="{{ role or 'guest' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Smart College Event Ecosystem{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎓</text></svg>">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">
+    <span class="brand-mark">SCEE</span>
+    <span class="brand-sub">Smart College Event Ecosystem</span>
+  </a>
+  <nav class="nav">
+    <a href="/events">Discover</a>
+    {% if user %}
+      <a href="/dashboard">My Events</a>
+      {% if role in ('organizer', 'admin') %}<a href="/organizer">Organiser</a>{% endif %}
+      {% if role == 'admin' %}<a href="/admin">Admin</a>{% endif %}
+      <a href="/architecture">Architecture</a>
+      <button class="nav-bell" id="bell" title="Notifications" type="button">
+        <span>🔔</span><span class="badge" id="bellCount" hidden>0</span>
+      </button>
+      <span class="who">{{ user.name }} <em>{{ role }}</em></span>
+      <button class="btn btn-ghost" id="logoutBtn" type="button">Sign out</button>
+    {% else %}
+      <a href="/verify">Verify certificate</a>
+      <a class="btn btn-primary" href="/login">Sign in</a>
+    {% endif %}
+  </nav>
+</header>
+
+<div id="notifyTray" class="tray" hidden>
+  <div class="tray-head">
+    <strong>Notifications</strong>
+    <button class="btn btn-ghost btn-sm" id="markRead" type="button">Mark all read</button>
+  </div>
+  <div id="notifyList" class="tray-body"></div>
+</div>
+
+<main class="page">
+  {% block content %}{% endblock %}
+</main>
+
+{% if user %}
+<button class="evara-fab" id="evaraFab" type="button" title="Ask Evara">
+  <span>💬</span> Ask Evara
+</button>
+<section class="evara-panel" id="evaraPanel" hidden aria-label="Evara assistant">
+  <header>
+    <div>
+      <strong>Evara</strong>
+      <small>Virtual event assistant</small>
+    </div>
+    <div class="evara-head-right">
+      <select id="evaraLang" title="Language">
+        <option value="en">EN</option><option value="hi">हि</option>
+        <option value="ta">த</option><option value="te">తె</option>
+        <option value="mr">मर</option><option value="bn">বা</option>
+      </select>
+      <button class="icon-btn" id="evaraClose" type="button" aria-label="Close">×</button>
+    </div>
+  </header>
+  <div class="evara-log" id="evaraLog"></div>
+  <form class="evara-form" id="evaraForm">
+    <input id="evaraInput" placeholder="Ask about events, venues, certificates…"
+           autocomplete="off" required>
+    <button class="btn btn-primary" type="submit">Send</button>
+  </form>
+</section>
+{% endif %}
+
+<footer class="footer">
+  <span>SCEE · reference implementation of the Smart College Event Ecosystem synopsis</span>
+  <span><a href="/docs">API docs</a> · <a href="/architecture">Architecture</a></span>
+</footer>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

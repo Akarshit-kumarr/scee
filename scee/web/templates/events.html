@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Discover Events · SCEE{% endblock %}
+
+{% block content %}
+<div class="section-title">
+  <h2>Discover events</h2>
+  <p class="muted" id="resultCount"></p>
+</div>
+
+<div class="card">
+  <div class="row">
+    <div style="flex:2;min-width:220px">
+      <label for="q">Search</label>
+      <input id="q" placeholder="hackathon, robotics, cultural…">
+    </div>
+    <div style="flex:1;min-width:150px">
+      <label for="category">Category</label>
+      <select id="category">
+        <option value="">All categories</option>
+        {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div style="flex:1;min-width:150px">
+      <label for="department">Department</label>
+      <select id="department">
+        <option value="">All departments</option>
+        {% for d in departments %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div style="flex:1;min-width:150px">
+      <label for="when">When</label>
+      <select id="when">
+        <option value="upcoming">Upcoming only</option>
+        <option value="all">All (including past)</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div id="liveStrip"></div>
+
+<div class="spacer"></div>
+<div class="grid grid-3" id="results"><div class="loading">Loading events…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let timer = null;
+
+async function loadLive() {
+  const strip = document.getElementById('liveStrip');
+  const live = await UI.guard(API.get('/events/live', null, { allowAnonymous: true }));
+  if (!live || !live.length) { strip.innerHTML = ''; return; }
+  strip.innerHTML = `
+    <div class="alert good">
+      <strong>Happening now:</strong>
+      ${live.map((e) => `<a href="/events/${e.id}">${UI.esc(e.title)}</a>`).join(' · ')}
+    </div>`;
+}
+
+async function load() {
+  const el = document.getElementById('results');
+  const params = {
+    q: document.getElementById('q').value.trim(),
+    category: document.getElementById('category').value,
+    department: document.getElementById('department').value,
+    upcoming_only: document.getElementById('when').value === 'upcoming',
+    limit: 60,
+  };
+  const rows = await UI.guard(API.events(params), { loading: el });
+  if (!rows) return;
+
+  document.getElementById('resultCount').textContent =
+    `${rows.length} event${rows.length === 1 ? '' : 's'}`;
+  el.innerHTML = rows.length
+    ? rows.map((e) => UI.eventCard(e)).join('')
+    : '<div class="card"><p class="muted">No events match those filters.</p></div>';
+}
+
+['q', 'category', 'department', 'when'].forEach((id) => {
+  const el = document.getElementById(id);
+  el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 220);
+  });
+});
+
+loadLive();
+load();
+</script>
+{% endblock %}

@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}Administrator Portal · SCEE{% endblock %}
+
+{% block content %}
+<div class="section-title">
+  <h2>Administrator portal</h2>
+  <p class="muted">Institution-wide performance, model health and governance</p>
+</div>
+
+<div class="grid grid-4" id="kpis"><div class="loading">Loading…</div></div>
+
+<div class="grid grid-2" style="margin-top:18px">
+  <div class="card">
+    <h3>Campus feedback by aspect</h3>
+    <div id="aspects"><div class="loading">Loading…</div></div>
+  </div>
+  <div class="card">
+    <h3>Conversion funnel</h3>
+    <div id="funnel"><div class="loading">Loading…</div></div>
+  </div>
+</div>
+
+<div class="grid grid-2" style="margin-top:18px">
+  <div class="card">
+    <h3>By category</h3>
+    <div id="byCategory"><div class="loading">Loading…</div></div>
+  </div>
+  <div class="card">
+    <h3>By department</h3>
+    <div id="byDepartment"><div class="loading">Loading…</div></div>
+  </div>
+</div>
+
+<div class="section-title"><h2>Model &amp; infrastructure health</h2></div>
+<div class="grid grid-3" id="mlHealth"><div class="loading">Loading…</div></div>
+
+<div class="grid grid-2" style="margin-top:18px">
+  <div class="card">
+    <h3>Evara escalations</h3>
+    <p class="small muted">Questions the assistant declined to answer — these are the
+       knowledge-base gaps worth filling.</p>
+    <div id="escalations"></div>
+  </div>
+  <div class="card">
+    <h3>Users &amp; roles</h3>
+    <div id="users"><div class="loading">Loading…</div></div>
+  </div>
+</div>
+
+<div class="section-title"><h2>Audit trail</h2></div>
+<div class="card" id="audit"><div class="loading">Loading…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let OVERVIEW = null;
+
+async function loadOverview() {
+  const el = document.getElementById('kpis');
+  OVERVIEW = await UI.guard(API.adminOverview(), { loading: el });
+  if (!OVERVIEW) return;
+  const k = OVERVIEW.kpis, u = OVERVIEW.users;
+
+  el.innerHTML = `
+    <div class="kpi"><div class="label">Events</div><div class="value">${k.total_events}</div>
+      <div class="delta">${k.upcoming_events} upcoming · ${k.live_events} live</div></div>
+    <div class="kpi"><div class="label">Students</div><div class="value">${u.students}</div>
+      <div class="delta">${u.organizers} organisers · ${u.admins} admins</div></div>
+    <div class="kpi ${k.attendance_rate >= 0.7 ? 'good' : 'warn'}">
+      <div class="label">Attendance rate</div><div class="value">${UI.pct(k.attendance_rate)}</div>
+      <div class="delta">${k.total_attendance} of ${k.total_registrations}</div></div>
+    <div class="kpi"><div class="label">Engagement index</div><div class="value">${k.engagement_score}</div>
+      <div class="delta">rating ${k.average_rating ?? '—'} · ₹${k.revenue}</div></div>`;
+
+  // ML + infrastructure
+  const ml = OVERVIEW.ml, infra = OVERVIEW.infrastructure;
+  const rec = ml.models.recommender, fc = ml.models.forecaster, ev = ml.models.evara;
+  document.getElementById('mlHealth').innerHTML = `
+    <div class="card">
+      <h3>Recommender</h3>
+      <ul class="stack-list">
+        <li><span class="muted">Events indexed</span><span>${rec.events_indexed}</span></li>
+        <li><span class="muted">Users with history</span><span>${rec.users_with_history}</span></li>
+        <li><span class="muted">Co-occurrence rows</span><span>${rec.cooccurrence_rows}</span></li>
+        <li><span class="muted">Weights</span><span class="small">
+          cf ${rec.weights.collaborative.toFixed(2)} ·
+          content ${rec.weights.content.toFixed(2)} ·
+          ctx ${rec.weights.context.toFixed(2)}</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Evara</h3>
+      <ul class="stack-list">
+        <li><span class="muted">Documents indexed</span><span>${ev.documents_indexed}</span></li>
+        <li><span class="muted">Provider</span><span>${UI.esc(ev.provider)}</span></li>
+        <li><span class="muted">Conversations</span><span>${ml.chat.total_turns}</span></li>
+        <li><span class="muted">Escalation rate</span><span>${UI.pct(ml.chat.escalation_rate, 1)}</span></li>
+        <li><span class="muted">Avg confidence</span><span>${ml.chat.avg_confidence}</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Forecaster &amp; infrastructure</h3>
+      <ul class="stack-list">
+        <li><span class="muted">Training samples</span><span>${fc.sample_size}</span></li>
+        <li><span class="muted">Regression active</span>
+            <span>${fc.has_regression ? `yes (R²=${fc.r_squared})` : 'no — base rates'}</span></li>
+        <li><span class="muted">Global show rate</span><span>${UI.pct(fc.global_show_rate)}</span></li>
+        <li><span class="muted">Bus messages</span><span>${infra.bus_processed}</span></li>
+        <li><span class="muted">Cache keys</span><span>${infra.cache.keys ?? '—'}</span></li>
+        <li><span class="muted">Models refreshed</span><span>${ml.models.refresh_count}×</span></li>
+      </ul>
+      <button class="btn btn-sm" id="refreshModels" type="button">Refresh models now</button>
+    </div>`;
+
+  document.getElementById('refreshModels').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const res = await UI.guard(API.refreshModels());
+    if (res) UI.toast(`Refitted on ${res.events} events in ${res.duration_ms} ms`, 'good');
+    e.target.disabled = false;
+    loadOverview();
+  });
+
+  document.getElementById('escalations').innerHTML = OVERVIEW.escalations.length
+    ? OVERVIEW.escalations.map((t) => `
+        <div class="card card-tight" style="margin-bottom:6px">
+          <div class="small">“${UI.esc(t.question)}”</div>
+          <div class="small muted">confidence ${UI.pct(t.confidence)} · ${UI.relative(t.created_at)}</div>
+        </div>`).join('')
+    : '<p class="muted small">No escalations — Evara has answered everything asked so far.</p>';
+}
+
+async function loadAspects() {
+  const el = document.getElementById('aspects');
+  const f = await UI.guard(API.campusFeedback(), { loading: el });
+  if (!f) return;
+  if (!f.responses) { el.innerHTML = '<p class="muted small">No feedback campus-wide yet.</p>'; return; }
+  const rows = Object.entries(f.aspects);
+  el.innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div><strong>${f.average_rating}</strong> <span class="muted small">avg rating,
+        ${f.responses} responses</span></div>
+      <div>${Object.entries(f.sentiment_split).map(([k, v]) =>
+        `${UI.sentimentChip(k)}<span class="small muted">${v}</span>`).join(' ')}</div>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Aspect</th><th>Sentiment</th><th>Score</th><th>Negative share</th><th>Mentions</th></tr></thead>
+      <tbody>${rows.map(([name, a]) => `
+        <tr><td>${UI.esc(name.replace(/_/g, ' '))}</td>
+            <td>${UI.sentimentChip(a.label)}</td>
+            <td>${a.mean_score > 0 ? '+' : ''}${a.mean_score}</td>
+            <td>${UI.pct(a.negative_share)}</td>
+            <td>${a.mentions}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted">Model: ${UI.esc(f.model)}. Worst-scoring aspects appear first —
+       these are the institution-wide priorities.</p>`;
+}
+
+async function loadBreakdown() {
+  const data = await UI.guard(API.breakdown());
+  if (!data) return;
+
+  document.getElementById('byCategory').innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>Category</th><th>Events</th><th>Reg.</th><th>Attended</th><th>Rate</th><th>Rating</th></tr></thead>
+    <tbody>${data.by_category.map((r) => `
+      <tr><td>${UI.esc(r.category)}</td><td>${r.events}</td><td>${r.registrations}</td>
+          <td>${r.attendance}</td><td>${UI.pct(r.attendance_rate)}</td>
+          <td>${r.average_rating ?? '—'}</td></tr>`).join('')}</tbody></table></div>`;
+
+  document.getElementById('byDepartment').innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>Department</th><th>Events</th><th>Registrations</th></tr></thead>
+    <tbody>${data.by_department.map((r) => `
+      <tr><td>${UI.esc(r.department)}</td><td>${r.events}</td><td>${r.registrations}</td></tr>`).join('')}
+    </tbody></table></div>
+    <label>Top events</label>
+    <ul class="stack-list">${data.top_events.map((e) => `
+      <li><a href="/events/${e.event_id}">${UI.esc(e.title)}</a>
+          <span>${e.registrations} reg · ${e.fill_rate}% full</span></li>`).join('')}</ul>`;
+
+  const f = data.funnel;
+  const top = f.stages[0].count || 1;
+  document.getElementById('funnel').innerHTML = `
+    <p class="small muted">Last ${f.window_days} days · ${f.events} events</p>
+    ${f.stages.map((s) => `
+      <div style="margin-bottom:10px">
+        <div class="row" style="justify-content:space-between">
+          <span class="small">${UI.esc(s.stage)}</span>
+          <span class="small muted">${s.count} · ${UI.pct(s.rate)}</span>
+        </div>
+        ${UI.meter(s.count, top)}
+      </div>`).join('')}`;
+}
+
+async function loadUsers() {
+  const el = document.getElementById('users');
+  const data = await UI.guard(API.adminUsers(), { loading: el });
+  if (!data) return;
+  el.innerHTML = `<div class="table-wrap" style="max-height:330px;overflow-y:auto"><table>
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
+    <tbody>${data.users.map((u) => `
+      <tr><td>${UI.esc(u.name)}</td><td class="small muted">${UI.esc(u.email)}</td>
+        <td><span class="chip ${u.role === 'admin' ? 'chip-good'
+          : u.role === 'organizer' ? 'chip-accent' : ''}">${UI.esc(u.role)}</span></td>
+        <td><select data-role-for="${u.id}" style="width:auto;padding:3px 6px;font-size:12px">
+          ${['student', 'organizer', 'admin'].map((r) =>
+            `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}
+        </select></td></tr>`).join('')}</tbody></table></div>`;
+
+  el.querySelectorAll('[data-role-for]').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      const res = await UI.guard(API.setUserRole(sel.dataset.roleFor, sel.value));
+      if (res) { UI.toast(`Role set to ${res.role}`, 'good'); loadUsers(); loadOverview(); }
+    });
+  });
+}
+
+async function loadAudit() {
+  const el = document.getElementById('audit');
+  const data = await UI.guard(API.adminAudit(40), { loading: el });
+  if (!data) return;
+  el.innerHTML = `<div class="table-wrap" style="max-height:420px;overflow-y:auto"><table>
+    <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Entity</th><th>Detail</th></tr></thead>
+    <tbody>${data.entries.map((e) => `
+      <tr><td class="small muted">${UI.fmtDate(e.created_at)}</td>
+          <td class="mono">${UI.esc(e.action)}</td>
+          <td class="small">${e.actor_id ?? '—'}</td>
+          <td class="small">${UI.esc(e.entity)}${e.entity_id ? ' #' + e.entity_id : ''}</td>
+          <td class="small muted">${UI.esc(JSON.stringify(e.meta))}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+loadOverview();
+loadAspects();
+loadBreakdown();
+loadUsers();
+loadAudit();
+</script>
+{% endblock %}

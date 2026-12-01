@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        env:
+          SCEE_JWT_SECRET: ci-test-secret
+        run: python -m pytest -q
+
+      - name: Verify the app boots and serves
+        env:
+          SCEE_JWT_SECRET: ci-test-secret
+          SCEE_DATABASE_URL: sqlite:///./ci.db
+        run: |
+          python -m scee.data.seed
+          python -m uvicorn scee.main:app --port 8000 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/ready && break || sleep 2
+          done
+          curl -sf http://127.0.0.1:8000/health
+          curl -sf http://127.0.0.1:8000/api/v1/events?limit=1

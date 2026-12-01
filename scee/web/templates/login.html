@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Sign in · SCEE{% endblock %}
+
+{% block content %}
+<div class="grid grid-2" style="max-width:860px;margin:30px auto">
+  <div class="card">
+    <div class="tabs">
+      <button class="active" data-tab="signin" type="button">Sign in</button>
+      <button data-tab="signup" type="button">Create account</button>
+    </div>
+
+    <form id="signinForm">
+      <label for="email">College email</label>
+      <input id="email" type="email" value="student01@niu.edu.in" required autocomplete="username">
+      <label for="password">Password</label>
+      <input id="password" type="password" value="scee12345" required autocomplete="current-password">
+      <div class="spacer"></div>
+      <button class="btn btn-primary" style="width:100%" type="submit">Sign in</button>
+    </form>
+
+    <form id="signupForm" hidden>
+      <label for="suName">Full name</label>
+      <input id="suName" required>
+      <label for="suEmail">College email</label>
+      <input id="suEmail" type="email" required>
+      <label for="suPassword">Password (min 8 characters)</label>
+      <input id="suPassword" type="password" minlength="8" required autocomplete="new-password">
+      <div class="row">
+        <div style="flex:1">
+          <label for="suDept">Department</label>
+          <select id="suDept">
+            <option>CSE</option><option>ECE</option><option>Mechanical</option>
+            <option>Management</option><option>Biotechnology</option><option>Civil</option>
+          </select>
+        </div>
+        <div style="width:90px">
+          <label for="suYear">Year</label>
+          <select id="suYear"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        </div>
+      </div>
+      <label for="suInterests">Interests (comma separated — these drive your recommendations)</label>
+      <input id="suInterests" placeholder="ai, robotics, music">
+      <div class="spacer"></div>
+      <button class="btn btn-primary" style="width:100%" type="submit">Create account</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Demo accounts</h3>
+    <p class="small muted">Password <code>scee12345</code> for all of them. Click to fill.</p>
+    <ul class="stack-list">
+      <li><a href="#" class="fill" data-email="student01@niu.edu.in">student01@niu.edu.in</a>
+          <span class="chip">student</span></li>
+      <li><a href="#" class="fill" data-email="student07@niu.edu.in">student07@niu.edu.in</a>
+          <span class="chip">student</span></li>
+      <li><a href="#" class="fill" data-email="akarshit@niu.edu.in">akarshit@niu.edu.in</a>
+          <span class="chip chip-accent">organizer</span></li>
+      <li><a href="#" class="fill" data-email="anjali@niu.edu.in">anjali@niu.edu.in</a>
+          <span class="chip chip-accent">organizer</span></li>
+      <li><a href="#" class="fill" data-email="admin@niu.edu.in">admin@niu.edu.in</a>
+          <span class="chip chip-good">admin</span></li>
+    </ul>
+    <div class="spacer"></div>
+    <p class="small muted">
+      Passwords are stored as PBKDF2-SHA256 with a per-user salt. The session token is a
+      signed JWT held in an HttpOnly cookie, so page scripts never touch it.
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const nextUrl = new URLSearchParams(location.search).get('next');
+
+document.querySelectorAll('.tabs button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    const signup = btn.dataset.tab === 'signup';
+    document.getElementById('signinForm').hidden = signup;
+    document.getElementById('signupForm').hidden = !signup;
+  });
+});
+
+document.querySelectorAll('.fill').forEach((link) => {
+  link.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('email').value = link.dataset.email;
+    document.getElementById('password').value = 'scee12345';
+  });
+});
+
+function landingFor(role) {
+  if (nextUrl) return nextUrl;
+  return role === 'admin' ? '/admin' : role === 'organizer' ? '/organizer' : '/dashboard';
+}
+
+document.getElementById('signinForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  btn.disabled = true;
+  try {
+    const res = await API.login(
+      document.getElementById('email').value.trim(),
+      document.getElementById('password').value
+    );
+    UI.toast(`Welcome back, ${res.user.name}`, 'good');
+    location.href = landingFor(res.user.role);
+  } catch (err) {
+    UI.toast(err.message, 'bad');
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('signupForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  btn.disabled = true;
+  try {
+    const res = await API.register({
+      name: document.getElementById('suName').value.trim(),
+      email: document.getElementById('suEmail').value.trim(),
+      password: document.getElementById('suPassword').value,
+      department: document.getElementById('suDept').value,
+      year: parseInt(document.getElementById('suYear').value, 10),
+      interests: document.getElementById('suInterests').value
+        .split(',').map((s) => s.trim()).filter(Boolean),
+    });
+    UI.toast('Account created', 'good');
+    location.href = landingFor(res.user.role);
+  } catch (err) {
+    UI.toast(err.message, 'bad');
+    btn.disabled = false;
+  }
+});
+</script>
+{% endblock %}

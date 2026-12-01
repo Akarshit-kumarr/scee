@@ -1,0 +1,36 @@
+# Local: `docker compose up` runs SCEE on its built-in adapters (SQLite,
+# in-process cache and bus). Uncomment the services below to run it against the
+# managed stack named in the synopsis.
+
+services:
+  scee:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SCEE_ENV: development
+      SCEE_JWT_SECRET: ${SCEE_JWT_SECRET:-change-me-in-production}
+      SCEE_EDGE_SHARED_SECRET: ${SCEE_EDGE_SHARED_SECRET:-edge-device-secret}
+      SCEE_DATABASE_URL: sqlite:////app/data/scee.db
+      # SCEE_DATABASE_URL: postgresql+psycopg://scee:scee@postgres:5432/scee
+      # SCEE_CACHE_URL: redis://redis:6379/0
+      # SCEE_BUS_URL: kafka://kafka:9092
+    volumes:
+      - scee-data:/app/data
+    restart: unless-stopped
+
+  # postgres:
+  #   image: postgres:16-alpine
+  #   environment:
+  #     POSTGRES_USER: scee
+  #     POSTGRES_PASSWORD: scee
+  #     POSTGRES_DB: scee
+  #   volumes:
+  #     - pg-data:/var/lib/postgresql/data
+
+  # redis:
+  #   image: redis:7-alpine
+
+volumes:
+  scee-data:
+  # pg-data:

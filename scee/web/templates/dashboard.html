@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}My Events · SCEE{% endblock %}
+
+{% block content %}
+<div class="section-title">
+  <h2>Hello, {{ user.name }}</h2>
+  <p class="muted">{{ user.department or 'No department' }}{% if user.year %} · Year {{ user.year }}{% endif %}</p>
+</div>
+
+<div class="grid grid-4" id="summary">
+  <div class="loading">Loading your summary…</div>
+</div>
+
+<div class="section-title">
+  <h2>Recommended for you</h2>
+  <p class="muted">Hybrid: collaborative + content + context</p>
+</div>
+<div class="grid grid-3" id="recommendations"><div class="loading">Scoring events…</div></div>
+
+<div class="section-title"><h2>Your registrations</h2></div>
+<div class="grid grid-2" id="registrations"><div class="loading">Loading…</div></div>
+
+<div class="section-title" id="certificates"><h2>Your certificates</h2></div>
+<div class="card" id="certs"><div class="loading">Loading…</div></div>
+
+<div class="section-title">
+  <h2>Your interests</h2>
+  <p class="muted">These feed the recommender directly</p>
+</div>
+<div class="card">
+  <div id="interestChips"></div>
+  <label for="interestInput">Update interests (comma separated)</label>
+  <div class="row">
+    <input id="interestInput" value="{{ (user.interests or []) | join(', ') }}" style="flex:1">
+    <button class="btn btn-primary" id="saveInterests" type="button">Save &amp; rescore</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const EVENTS_BY_ID = {};
+
+async function loadSummary() {
+  const el = document.getElementById('summary');
+  const s = await UI.guard(API.mySummary(), { loading: el });
+  if (!s) return;
+  el.innerHTML = `
+    <div class="kpi"><div class="label">Registrations</div><div class="value">${s.registrations}</div>
+      <div class="delta">${s.confirmed} confirmed</div></div>
+    <div class="kpi good"><div class="label">Upcoming</div><div class="value">${s.upcoming}</div>
+      <div class="delta">events ahead</div></div>
+    <div class="kpi"><div class="label">Attended</div><div class="value">${s.attended}</div>
+      <div class="delta">${UI.pct(s.attendance_rate)} of confirmed</div></div>
+    <div class="kpi"><div class="label">Certificates</div><div class="value">${s.certificates}</div>
+      <div class="delta">verified attendance</div></div>`;
+}
+
+async function loadRecommendations() {
+  const el = document.getElementById('recommendations');
+  const rows = await UI.guard(API.recommendations(9), { loading: el });
+  if (!rows) return;
+  el.innerHTML = rows.length
+    ? rows.map((r) => UI.eventCard(r.event, { score: r.score, reasons: r.reasons })).join('')
+    : '<div class="card"><p class="muted">No upcoming events to recommend right now.</p></div>';
+}
+
+async function loadRegistrations() {
+  const el = document.getElementById('registrations');
+  const [regs, events] = await Promise.all([
+    UI.guard(API.myRegistrations(), { loading: el }),
+    UI.guard(API.events({ upcoming_only: false, limit: 200 })),
+  ]);
+  if (!regs) return;
+  (events || []).forEach((e) => { EVENTS_BY_ID[e.id] = e; });
+
+  if (!regs.length) {
+    el.innerHTML = '<div class="card"><p class="muted">You have not registered for anything yet. '
+      + '<a href="/events">Browse events</a>.</p></div>';
+    return;
+  }
+
+  el.innerHTML = regs.map((r) => {
+    const ev = EVENTS_BY_ID[r.event_id];
+    const title = ev ? ev.title : `Event #${r.event_id}`;
+    const when = ev ? `${UI.fmtDate(ev.starts_at)} · ${UI.relative(ev.starts_at)}` : '';
+    const statusChip = r.status === 'confirmed' ? 'chip-good'
+      : r.status === 'waitlisted' ? 'chip-warn' : 'chip-bad';
+    const upcoming = ev && new Date(ev.starts_at) > new Date();
+    const showQr = r.status === 'confirmed' && r.qr_token;
+    return `
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div>
+            <div class="title"><a href="/events/${r.event_id}">${UI.esc(title)}</a></div>
+            <div class="meta muted small">${when}</div>
+          </div>
+          <span class="chip ${statusChip}">${UI.esc(r.status)}${
+            r.waitlist_position ? ` #${r.waitlist_position}` : ''}</span>
+        </div>
+        ${showQr ? `
+          <label>QR check-in code — show this at the venue</label>
+          <div class="qr">${UI.esc(r.qr_token)}</div>` : ''}
+        <div class="row" style="margin-top:10px">
+          <a class="btn btn-sm" href="/events/${r.event_id}">Open</a>
+          ${upcoming && r.status !== 'cancelled'
+            ? `<button class="btn btn-sm btn-danger" data-cancel="${r.event_id}" type="button">Cancel</button>`
+            : ''}
+        </div>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-cancel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const ok = await UI.guard(API.cancelRegistration(btn.dataset.cancel));
+      if (ok) {
+        UI.toast('Registration cancelled', 'good');
+        loadRegistrations(); loadSummary(); loadRecommendations();
+      } else { btn.disabled = false; }
+    });
+  });
+}
+
+async function loadCertificates() {
+  const el = document.getElementById('certs');
+  const data = await UI.guard(API.myCertificates(), { loading: el });
+  if (!data) return;
+  if (!data.certificates.length) {
+    el.innerHTML = '<p class="muted">No certificates yet. They are issued automatically '
+      + 'after verified attendance at an event that offers one.</p>';
+    return;
+  }
+  el.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>Event</th><th>Date</th><th>Serial</th><th></th></tr></thead>
+    <tbody>${data.certificates.map((c) => `
+      <tr>
+        <td>${UI.esc(c.event_title)}</td>
+        <td>${UI.fmtDay(c.event_date)}</td>
+        <td class="mono">${UI.esc(c.serial)}</td>
+        <td>
+          <button class="btn btn-sm" data-cert="${UI.esc(c.serial)}" type="button">View</button>
+          <a class="btn btn-sm btn-ghost" target="_blank"
+             href="/verify?serial=${encodeURIComponent(c.serial)}">Verify</a>
+        </td>
+      </tr>`).join('')}</tbody></table></div>`;
+
+  el.querySelectorAll('[data-cert]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await UI.guard(API.certificateText(btn.dataset.cert));
+      if (!res) return;
+      const w = window.open('', '_blank', 'width=640,height=560');
+      w.document.write('<pre style="font:14px/1.7 monospace;padding:28px;white-space:pre-wrap">'
+        + res.body.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
+        + '</pre>');
+      w.document.close();
+    });
+  });
+}
+
+function renderInterestChips() {
+  const raw = document.getElementById('interestInput').value;
+  const items = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  document.getElementById('interestChips').innerHTML = items.length
+    ? items.map((i) => `<span class="chip chip-accent">${UI.esc(i)}</span>`).join('')
+    : '<span class="muted small">No interests set — recommendations will rely on context only.</span>';
+}
+
+document.getElementById('saveInterests').addEventListener('click', async () => {
+  const interests = document.getElementById('interestInput').value
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  const res = await UI.guard(API.patch('/auth/me', { interests }));
+  if (!res) return;
+  UI.toast('Interests updated — rescoring', 'good');
+  renderInterestChips();
+  loadRecommendations();
+});
+
+document.getElementById('interestInput').addEventListener('input', renderInterestChips);
+
+renderInterestChips();
+loadSummary();
+loadRecommendations();
+loadRegistrations();
+loadCertificates();
+</script>
+{% endblock %}

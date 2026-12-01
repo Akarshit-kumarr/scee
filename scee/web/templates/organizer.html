@@ -1,0 +1,523 @@
+{% extends "base.html" %}
+{% block title %}Organiser Console · SCEE{% endblock %}
+
+{% block content %}
+<div class="section-title">
+  <h2>Organiser console</h2>
+  <p class="muted">{{ user.name }} · {{ role }}</p>
+</div>
+
+<div class="tabs">
+  <button class="active" data-pane="paneLive" type="button">Live</button>
+  <button data-pane="paneForecast" type="button">Forecasts</button>
+  <button data-pane="paneCreate" type="button">Create event</button>
+  <button data-pane="paneRoster" type="button">Check-in &amp; roster</button>
+  <button data-pane="paneReport" type="button">Post-event report</button>
+</div>
+
+<!-- ------------------------------------------------ live -->
+<section id="paneLive">
+  <div class="grid grid-4" id="kpis"><div class="loading">Loading KPIs…</div></div>
+  <div class="section-title"><h2>Events in progress</h2></div>
+  <div class="grid grid-2" id="liveEvents"><div class="loading">Loading…</div></div>
+  <div class="section-title"><h2>Registration trend (30 days)</h2></div>
+  <div class="card" id="trend"><div class="loading">Loading…</div></div>
+</section>
+
+<!-- ------------------------------------------------ forecasts -->
+<section id="paneForecast" hidden>
+  <div class="card" id="atRisk"></div>
+  <div class="spacer"></div>
+  <div class="card">
+    <h3>Attendance forecasts for upcoming events</h3>
+    <div id="forecastTable"><div class="loading">Loading…</div></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="card">
+    <h3>Resource &amp; budget plan</h3>
+    <div class="row">
+      <select id="planEvent" style="flex:1"></select>
+      <button class="btn btn-primary" id="planBtn" type="button">Build plan</button>
+    </div>
+    <div id="planBody"></div>
+  </div>
+</section>
+
+<!-- ------------------------------------------------ create -->
+<section id="paneCreate" hidden>
+  <div class="grid grid-2">
+    <div class="card">
+      <h3>New event</h3>
+      <label for="evTitle">Title</label>
+      <input id="evTitle" placeholder="Advanced Python Workshop">
+      <label for="evDesc">Description</label>
+      <textarea id="evDesc" rows="3" placeholder="What will attendees do and learn?"></textarea>
+      <div class="row">
+        <div style="flex:1">
+          <label for="evCategory">Category</label>
+          <select id="evCategory">
+            <option value="technical">technical</option><option value="cultural">cultural</option>
+            <option value="sports">sports</option><option value="academic">academic</option>
+            <option value="workshop">workshop</option><option value="other">other</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label for="evDept">Department</label>
+          <select id="evDept">
+            <option value="">(none)</option><option>CSE</option><option>ECE</option>
+            <option>Mechanical</option><option>Management</option>
+            <option>Biotechnology</option><option>Civil</option>
+          </select>
+        </div>
+      </div>
+      <label for="evTags">Tags (comma separated — these drive recommendations)</label>
+      <input id="evTags" placeholder="python, coding, beginner">
+      <label for="evSpeaker">Speaker</label>
+      <input id="evSpeaker" placeholder="Dr. A. Sharma">
+      <div class="row">
+        <div style="flex:1">
+          <label for="evStart">Starts</label>
+          <input id="evStart" type="datetime-local">
+        </div>
+        <div style="flex:1">
+          <label for="evEnd">Ends</label>
+          <input id="evEnd" type="datetime-local">
+        </div>
+      </div>
+      <div class="row">
+        <div style="flex:2">
+          <label for="evVenue">Venue</label>
+          <select id="evVenue">
+            <option value="">(none)</option>
+            {% for v in venues %}
+              <option value="{{ v.id }}" data-cap="{{ v.capacity }}">
+                {{ v.name }} (cap {{ v.capacity }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div style="flex:1">
+          <label for="evCapacity">Capacity</label>
+          <input id="evCapacity" type="number" value="100" min="1">
+        </div>
+      </div>
+      <div class="row">
+        <div style="flex:1">
+          <label for="evPaid">Entry</label>
+          <select id="evPaid"><option value="false">Free</option><option value="true">Paid</option></select>
+        </div>
+        <div style="flex:1">
+          <label for="evPrice">Price (₹)</label>
+          <input id="evPrice" type="number" value="0" min="0">
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <div class="row">
+        <button class="btn" id="checkSlotBtn" type="button">Check slot</button>
+        <button class="btn btn-primary" id="createBtn" type="button">Create event</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Calendar intelligence</h3>
+      <p class="small muted">Checks venue double-booking, exam windows, holidays and
+         class-hour clashes before you commit.</p>
+      <div id="slotResult"><p class="muted small">Pick a slot and press Check slot.</p></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+      <h3>My events</h3>
+      <div id="myEvents"><div class="loading">Loading…</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ------------------------------------------------ roster -->
+<section id="paneRoster" hidden>
+  <div class="card">
+    <h3>Check-in desk</h3>
+    <div class="row">
+      <select id="rosterEvent" style="flex:1"></select>
+      <button class="btn" id="rosterLoad" type="button">Load roster</button>
+    </div>
+    <label for="qrInput">Scan or paste a QR token</label>
+    <div class="row">
+      <input id="qrInput" placeholder="QR token from the attendee's My Events page" style="flex:1">
+      <button class="btn btn-primary" id="qrCheckIn" type="button">Check in</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn btn-ghost btn-sm" id="simulateBtn" type="button">
+        Simulate venue occupancy for this event
+      </button>
+    </div>
+    <div id="rosterBody"></div>
+  </div>
+</section>
+
+<!-- ------------------------------------------------ report -->
+<section id="paneReport" hidden>
+  <div class="card">
+    <h3>Post-event intelligence report</h3>
+    <div class="row">
+      <select id="reportEvent" style="flex:1"></select>
+      <button class="btn btn-primary" id="reportBtn" type="button">Generate</button>
+    </div>
+    <div id="reportBody"><p class="muted small">Pick a completed event.</p></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let ALL_EVENTS = [];
+
+document.querySelectorAll('.tabs button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    ['paneLive', 'paneForecast', 'paneCreate', 'paneRoster', 'paneReport']
+      .forEach((id) => { document.getElementById(id).hidden = id !== btn.dataset.pane; });
+  });
+});
+
+/* ---------- live ---------- */
+async function loadKpis() {
+  const el = document.getElementById('kpis');
+  const k = await UI.guard(API.dashboard(), { loading: el });
+  if (!k) return;
+  el.innerHTML = `
+    <div class="kpi"><div class="label">Events</div><div class="value">${k.total_events}</div>
+      <div class="delta">${k.upcoming_events} upcoming · ${k.live_events} live</div></div>
+    <div class="kpi"><div class="label">Registrations</div><div class="value">${k.total_registrations}</div>
+      <div class="delta">${k.total_attendance} checked in</div></div>
+    <div class="kpi ${k.attendance_rate >= 0.7 ? 'good' : 'warn'}">
+      <div class="label">Attendance rate</div><div class="value">${UI.pct(k.attendance_rate)}</div>
+      <div class="delta">no-show ${UI.pct(k.no_show_rate)}</div></div>
+    <div class="kpi"><div class="label">Engagement</div><div class="value">${k.engagement_score}</div>
+      <div class="delta">rating ${k.average_rating ?? '—'} · ₹${k.revenue}</div></div>`;
+}
+
+async function loadLiveEvents() {
+  const el = document.getElementById('liveEvents');
+  const data = await UI.guard(API.liveOverview(), { loading: el });
+  if (!data) return;
+  if (!data.events.length) {
+    el.innerHTML = '<div class="card"><p class="muted">No events in progress right now.</p></div>';
+    return;
+  }
+  el.innerHTML = data.events.map((s) => `
+    <div class="card">
+      <div class="title"><a href="/events/${s.event_id}">${UI.esc(s.event_title)}</a></div>
+      <div class="small muted">${s.venue ? UI.esc(s.venue) : '—'} · ends ${UI.relative(s.ends_at)}</div>
+      <div class="grid grid-2" style="margin-top:10px">
+        <div class="kpi"><div class="label">In room</div><div class="value">${s.occupancy.head_count}</div>
+          <div class="delta">${s.occupancy.occupancy_percent}% · ${UI.esc(s.occupancy.band)}</div></div>
+        <div class="kpi"><div class="label">Scanned</div><div class="value">${s.scanned_attendance}</div>
+          <div class="delta">of ${s.confirmed_registrations} confirmed</div></div>
+      </div>
+      ${UI.meter(s.occupancy.occupancy_percent, 100, UI.bandClass(s.occupancy.occupancy_percent))}
+      ${s.alert ? `<div class="alert bad">${UI.esc(s.alert)}</div>` : ''}
+      <div class="small muted" style="margin-top:8px">${UI.esc(s.reconciliation.note)}</div>
+    </div>`).join('');
+}
+
+async function loadTrend() {
+  const el = document.getElementById('trend');
+  const t = await UI.guard(API.trend(30), { loading: el });
+  if (!t) return;
+  el.innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div><strong>${t.total}</strong> <span class="muted small">registrations in 30 days</span></div>
+      <span class="chip ${t.trend.direction === 'up' ? 'chip-good'
+        : t.trend.direction === 'down' ? 'chip-bad' : ''}">
+        trend ${UI.esc(t.trend.direction)} ${t.trend.change_percent}%</span>
+    </div>
+    ${UI.bars(t.values)}
+    <div class="small muted">${t.labels.length ? t.labels[0] + ' → ' + t.labels[t.labels.length - 1] : ''}</div>`;
+}
+
+/* ---------- forecasts ---------- */
+async function loadForecasts() {
+  const el = document.getElementById('forecastTable');
+  const data = await UI.guard(API.forecasts(12), { loading: el });
+  if (!data) return;
+
+  const risk = document.getElementById('atRisk');
+  risk.innerHTML = data.at_risk.length
+    ? `<h3>Needs promotion</h3>${data.at_risk.map((r) => `
+        <div class="alert">
+          <strong>${UI.esc(r.title)}</strong> — projected ${r.capacity_utilisation}% full
+          (${r.predicted_attendance} of ${r.capacity}). ${UI.esc(r.drivers[0] || '')}
+        </div>`).join('')}`
+    : '<h3>Needs promotion</h3><p class="muted small">No upcoming event is projected to under-fill.</p>';
+
+  el.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>Event</th><th>When</th><th>Reg.</th><th>Predicted</th>
+      <th>No-show</th><th>Fill</th><th>Waitlist</th><th>Confidence</th></tr></thead>
+    <tbody>${data.forecasts.map((f) => `
+      <tr>
+        <td><a href="/events/${f.event_id}">${UI.esc(f.title)}</a></td>
+        <td class="small">${UI.relative(f.starts_at)}</td>
+        <td>${f.registered}</td>
+        <td><strong>${f.predicted_attendance}</strong></td>
+        <td>${UI.pct(f.predicted_no_show_rate)}</td>
+        <td>${f.capacity_utilisation}%</td>
+        <td>${f.recommended_waitlist}</td>
+        <td class="small muted">${UI.pct(f.confidence)} · ${UI.esc(f.method)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+}
+
+document.getElementById('planBtn').addEventListener('click', async () => {
+  const id = document.getElementById('planEvent').value;
+  if (!id) return;
+  const body = document.getElementById('planBody');
+  body.innerHTML = '<div class="loading">Building…</div>';
+  const p = await UI.guard(API.resourcePlan(id), { loading: body });
+  if (!p) return;
+  const r = p.resources, b = p.budget, f = p.forecast;
+  body.innerHTML = `
+    <div class="grid grid-4" style="margin-top:12px">
+      <div class="kpi"><div class="label">Expected</div><div class="value">${f.predicted_attendance}</div>
+        <div class="delta">${f.capacity_utilisation}% of capacity</div></div>
+      <div class="kpi"><div class="label">Seating</div><div class="value">${r.seating}</div>
+        <div class="delta">incl. 8% buffer</div></div>
+      <div class="kpi"><div class="label">Volunteers</div><div class="value">${r.volunteers}</div>
+        <div class="delta">1 per 40 attendees</div></div>
+      <div class="kpi"><div class="label">Catering</div><div class="value">${r.catering_units}</div>
+        <div class="delta">${p.duration_hours}h session</div></div>
+    </div>
+    <label>Also required</label>
+    <div><span class="chip">${r.av_kits} AV kit(s)</span>
+         <span class="chip">${r.washroom_units} washroom unit(s)</span></div>
+    ${r.notes.map((n) => `<div class="alert">${UI.esc(n)}</div>`).join('')}
+    <label>Budget</label>
+    <ul class="stack-list">
+      <li><span class="muted">Projected revenue</span><span>₹${b.projected_revenue}</span></li>
+      <li><span class="muted">Projected cost</span><span>₹${b.projected_cost}</span></li>
+      <li><span class="muted">Net</span><span>₹${b.projected_net}</span></li>
+      <li><span class="muted">Cost per attendee</span><span>₹${b.cost_per_attendee}</span></li>
+    </ul>
+    <p class="small muted">${UI.esc(b.note)}</p>
+    <label>Forecast drivers</label>
+    <div>${f.drivers.map((d) => `<div class="small muted">• ${UI.esc(d)}</div>`).join('')}</div>`;
+});
+
+/* ---------- create ---------- */
+document.getElementById('evVenue').addEventListener('change', (e) => {
+  const cap = e.target.selectedOptions[0]?.dataset.cap;
+  if (cap) document.getElementById('evCapacity').value = Math.min(
+    parseInt(cap, 10), parseInt(document.getElementById('evCapacity').value || cap, 10));
+});
+
+function eventPayload() {
+  const paid = document.getElementById('evPaid').value === 'true';
+  return {
+    title: document.getElementById('evTitle').value.trim(),
+    description: document.getElementById('evDesc').value.trim(),
+    category: document.getElementById('evCategory').value,
+    department: document.getElementById('evDept').value || null,
+    tags: document.getElementById('evTags').value.split(',').map((s) => s.trim()).filter(Boolean),
+    speaker: document.getElementById('evSpeaker').value.trim() || null,
+    venue_id: document.getElementById('evVenue').value ? parseInt(document.getElementById('evVenue').value, 10) : null,
+    starts_at: document.getElementById('evStart').value,
+    ends_at: document.getElementById('evEnd').value,
+    capacity: parseInt(document.getElementById('evCapacity').value, 10),
+    is_paid: paid,
+    price: paid ? parseFloat(document.getElementById('evPrice').value || '0') : 0,
+    status: 'published',
+  };
+}
+
+document.getElementById('checkSlotBtn').addEventListener('click', async () => {
+  const p = eventPayload();
+  if (!p.starts_at || !p.ends_at) { UI.toast('Pick a start and end time', 'bad'); return; }
+  const box = document.getElementById('slotResult');
+  box.innerHTML = '<div class="loading">Checking…</div>';
+  const res = await UI.guard(API.checkSchedule({
+    starts_at: p.starts_at, ends_at: p.ends_at, venue_id: p.venue_id,
+  }), { loading: box });
+  if (!res) return;
+  box.innerHTML = `
+    <div class="alert ${res.severity === 'high' ? 'bad' : res.severity === 'none' ? 'good' : ''}">
+      <strong>${UI.esc(res.recommendation)}</strong>
+    </div>
+    ${res.issues.map((i) => `
+      <div class="small"><span class="chip ${i.severity === 'high' ? 'chip-bad'
+        : i.severity === 'medium' ? 'chip-warn' : ''}">${UI.esc(i.severity)}</span>
+        ${UI.esc(i.message)}</div>`).join('')}
+    ${res.suggested_slots.length ? `<label>Clash-free alternatives</label>
+      <div>${res.suggested_slots.map((s) => `<span class="chip chip-accent">${UI.esc(s)}</span>`).join('')}</div>` : ''}`;
+});
+
+document.getElementById('createBtn').addEventListener('click', async (ev) => {
+  const payload = eventPayload();
+  if (!payload.title || !payload.starts_at || !payload.ends_at) {
+    UI.toast('Title, start and end are required', 'bad'); return;
+  }
+  ev.target.disabled = true;
+  const res = await UI.guard(API.createEvent(payload));
+  if (res) {
+    UI.toast(`Created "${res.title}"`, 'good');
+    document.getElementById('evTitle').value = '';
+    document.getElementById('evDesc').value = '';
+    await loadEventLists();
+    loadKpis();
+  }
+  ev.target.disabled = false;
+});
+
+async function loadMyEvents() {
+  const el = document.getElementById('myEvents');
+  const rows = ALL_EVENTS.filter((e) => e.organizer_id === {{ user.id }});
+  el.innerHTML = rows.length
+    ? `<div class="table-wrap"><table>
+        <thead><tr><th>Event</th><th>When</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows.slice(0, 15).map((e) => `
+          <tr><td><a href="/events/${e.id}">${UI.esc(e.title)}</a></td>
+              <td class="small">${UI.fmtDay(e.starts_at)}</td>
+              <td><span class="chip">${UI.esc(e.status)}</span></td>
+              <td>${new Date(e.starts_at) > new Date()
+                ? `<button class="btn btn-sm btn-danger" data-cancelev="${e.id}" type="button">Cancel</button>`
+                : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted small">You have not created any events yet.</p>';
+
+  el.querySelectorAll('[data-cancelev]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      if (await UI.guard(API.cancelEvent(btn.dataset.cancelev, 'Cancelled by organiser'))) {
+        UI.toast('Event cancelled; registrants notified', 'good');
+        await loadEventLists();
+      } else { btn.disabled = false; }
+    });
+  });
+}
+
+/* ---------- roster ---------- */
+document.getElementById('rosterLoad').addEventListener('click', loadRoster);
+
+async function loadRoster() {
+  const id = document.getElementById('rosterEvent').value;
+  if (!id) return;
+  const body = document.getElementById('rosterBody');
+  body.innerHTML = '<div class="loading">Loading roster…</div>';
+  const data = await UI.guard(API.roster(id), { loading: body });
+  if (!data) return;
+  body.innerHTML = `
+    <div class="row" style="margin:12px 0">
+      <span class="chip chip-good">${data.checked_in} checked in</span>
+      <span class="chip">${data.total} registered</span>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Check-in</th><th></th></tr></thead>
+      <tbody>${data.rows.map((r) => `
+        <tr>
+          <td>${UI.esc(r.name)}</td><td class="small muted">${UI.esc(r.email)}</td>
+          <td><span class="chip ${r.registration_status === 'confirmed' ? 'chip-good' : 'chip-warn'}">
+            ${UI.esc(r.registration_status)}</span></td>
+          <td class="small">${r.checked_in ? UI.fmtDate(r.checked_in_at) + ' · ' + UI.esc(r.method) : '—'}</td>
+          <td>${!r.checked_in && r.registration_status === 'confirmed'
+            ? `<button class="btn btn-sm" data-manual="${r.user_id}" type="button">Check in</button>` : ''}</td>
+        </tr>`).join('')}</tbody></table></div>`;
+
+  body.querySelectorAll('[data-manual]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const res = await UI.guard(API.checkIn({
+        event_id: parseInt(id, 10), user_id: parseInt(btn.dataset.manual, 10), method: 'manual',
+      }));
+      if (res) { UI.toast('Checked in', 'good'); loadRoster(); } else { btn.disabled = false; }
+    });
+  });
+}
+
+document.getElementById('qrCheckIn').addEventListener('click', async () => {
+  const token = document.getElementById('qrInput').value.trim();
+  if (!token) { UI.toast('Paste a QR token first', 'bad'); return; }
+  const res = await UI.guard(API.checkIn({ qr_token: token, method: 'qr' }));
+  if (res) {
+    UI.toast(`Checked in user ${res.user_id} for event ${res.event_id}`, 'good');
+    document.getElementById('qrInput').value = '';
+    loadRoster();
+  }
+});
+
+document.getElementById('simulateBtn').addEventListener('click', async () => {
+  const id = document.getElementById('rosterEvent').value;
+  if (!id) return;
+  const res = await UI.guard(API.simulateOccupancy(id, 5));
+  if (res) UI.toast(`Wrote ${res.readings_written} simulated readings`, 'good');
+});
+
+/* ---------- report ---------- */
+document.getElementById('reportBtn').addEventListener('click', async () => {
+  const id = document.getElementById('reportEvent').value;
+  if (!id) return;
+  const body = document.getElementById('reportBody');
+  body.innerHTML = '<div class="loading">Assembling report…</div>';
+  const r = await UI.guard(API.report(id, true), { loading: body });
+  if (!r) return;
+  const p = r.payload, a = p.attendance, f = p.feedback, o = p.occupancy;
+  body.innerHTML = `
+    <div class="grid grid-4" style="margin:14px 0">
+      <div class="kpi"><div class="label">Checked in</div><div class="value">${a.checked_in}</div>
+        <div class="delta">${UI.pct(a.attendance_rate)} of ${a.confirmed_registrations}</div></div>
+      <div class="kpi"><div class="label">No-shows</div><div class="value">${a.no_show_count}</div>
+        <div class="delta">${UI.pct(a.no_show_rate)}</div></div>
+      <div class="kpi"><div class="label">Peak in room</div>
+        <div class="value">${o.peak ? o.peak.head_count : '—'}</div>
+        <div class="delta">${o.average_dwell_minutes ? o.average_dwell_minutes + ' min dwell' : 'no vision data'}</div></div>
+      <div class="kpi"><div class="label">Rating</div><div class="value">${f.average_rating ?? '—'}</div>
+        <div class="delta">${f.responses} responses</div></div>
+    </div>
+    <label>Narrative (${UI.esc(r.generated_by)})</label>
+    <div class="narrative">${UI.esc(r.narrative)}</div>
+    <label>Benchmark</label>
+    <p class="small muted">${p.benchmarks.sample_size
+      ? `This event was ${UI.esc(p.benchmarks.verdict)} across ${p.benchmarks.sample_size} comparable
+         ${UI.esc(p.event.category)} events (percentile ${p.benchmarks.percentile}).`
+      : UI.esc(p.benchmarks.note)}</p>
+    <label>Prioritised recommendations</label>
+    ${p.recommendations.map((i) => `
+      <div class="alert ${i.priority === 'high' ? 'bad' : i.priority === 'low' ? 'good' : ''}">
+        <span class="chip ${i.priority === 'high' ? 'chip-bad' : i.priority === 'low' ? 'chip-good' : 'chip-warn'}">
+          ${UI.esc(i.priority)}</span>
+        <strong>${UI.esc(i.area.replace(/_/g, ' '))}</strong> — ${UI.esc(i.action)}
+      </div>`).join('')}
+    <label>Operations</label>
+    <ul class="stack-list">
+      <li><span class="muted">Check-in throughput</span>
+          <span>${p.operations.check_in_throughput_per_minute ?? '—'} / min</span></li>
+      <li><span class="muted">Late arrivals</span>
+          <span>${p.operations.late_arrivals} (${UI.pct(p.operations.late_arrival_share)})</span></li>
+      <li><span class="muted">Crowding incidents</span><span>${p.operations.crowding_incidents}</span></li>
+      <li><span class="muted">Max density</span><span>${p.operations.max_density} /sqm</span></li>
+      <li><span class="muted">Certificates issued</span><span>${p.certificates_issued}</span></li>
+    </ul>`;
+});
+
+/* ---------- shared ---------- */
+async function loadEventLists() {
+  ALL_EVENTS = (await UI.guard(API.events({ upcoming_only: false, limit: 200 }))) || [];
+  const mine = ALL_EVENTS.filter((e) => e.organizer_id === {{ user.id }} || '{{ role }}' === 'admin');
+  const now = new Date();
+
+  const fill = (selectId, rows) => {
+    const sel = document.getElementById(selectId);
+    sel.innerHTML = rows.length
+      ? rows.map((e) => `<option value="${e.id}">${UI.esc(e.title)} — ${UI.fmtDay(e.starts_at)}</option>`).join('')
+      : '<option value="">No eligible events</option>';
+  };
+
+  fill('planEvent', mine.filter((e) => new Date(e.starts_at) > now));
+  fill('rosterEvent', mine.filter((e) => new Date(e.ends_at) >= new Date(now - 86400000 * 90)));
+  fill('reportEvent', mine.filter((e) => new Date(e.ends_at) < now));
+  loadMyEvents();
+}
+
+(async () => {
+  await loadEventLists();
+  loadKpis();
+  loadLiveEvents();
+  loadTrend();
+  loadForecasts();
+  setInterval(loadLiveEvents, 15000);
+})();
+</script>
+{% endblock %}

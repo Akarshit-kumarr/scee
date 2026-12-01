@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block title %}Event · SCEE{% endblock %}
+
+{% block content %}
+<div id="eventRoot"><div class="loading">Loading event…</div></div>
+
+<div class="grid grid-2" style="margin-top:18px">
+  <div class="card" id="livePanel" hidden>
+    <h3>Live venue occupancy</h3>
+    <div id="liveBody"></div>
+  </div>
+  <div class="card" id="feedbackPanel">
+    <h3>Feedback &amp; sentiment</h3>
+    <div id="feedbackBody"><div class="loading">Loading…</div></div>
+  </div>
+</div>
+
+<div class="section-title"><h2>Similar events</h2></div>
+<div class="grid grid-3" id="similar"><div class="loading">Loading…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const EVENT_ID = {{ event_id }};
+const SIGNED_IN = {{ 'true' if user else 'false' }};
+let liveTimer = null;
+
+async function loadEvent() {
+  const root = document.getElementById('eventRoot');
+  const e = await UI.guard(API.event(EVENT_ID), { loading: root });
+  if (!e) return;
+
+  const now = new Date();
+  const isLive = new Date(e.starts_at) <= now && now <= new Date(e.ends_at);
+  const isPast = new Date(e.ends_at) < now;
+  const full = e.seats_available <= 0;
+
+  let action = '';
+  if (!SIGNED_IN) {
+    action = '<a class="btn btn-primary" href="/login">Sign in to register</a>';
+  } else if (e.status === 'cancelled') {
+    action = '<span class="chip chip-bad">Event cancelled</span>';
+  } else if (e.is_registered) {
+    action = `<span class="chip chip-good">You are ${UI.esc(e.registration_status)}</span>`;
+    if (!isPast) {
+      action += ' <button class="btn btn-sm btn-danger" id="cancelReg" type="button">Cancel registration</button>';
+    }
+    if (isLive || isPast) {
+      action += ' <button class="btn btn-sm" id="selfCheckIn" type="button">Check me in</button>';
+    }
+  } else if (isPast) {
+    action = '<span class="chip">Registration closed</span>';
+  } else {
+    action = `<button class="btn btn-primary" id="registerBtn" type="button">${
+      full ? 'Join waitlist' : 'Register'}</button>`;
+  }
+
+  root.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div style="flex:1;min-width:280px">
+          <h2 style="margin:0 0 6px">${UI.esc(e.title)}</h2>
+          <div>
+            <span class="chip chip-accent">${UI.esc(e.category)}</span>
+            ${e.department ? `<span class="chip">${UI.esc(e.department)}</span>` : ''}
+            ${(e.tags || []).map((t) => `<span class="chip">${UI.esc(t)}</span>`).join('')}
+            ${isLive ? '<span class="chip chip-good">live now</span>' : ''}
+            ${e.is_paid ? `<span class="chip chip-warn">₹${e.price}</span>`
+                        : '<span class="chip chip-good">free entry</span>'}
+          </div>
+          <p class="muted" style="margin:12px 0">${UI.esc(e.description)}</p>
+          <div class="row">${action}</div>
+        </div>
+        <div style="min-width:250px">
+          <ul class="stack-list">
+            <li><span class="muted">Starts</span><span>${UI.fmtDate(e.starts_at)}</span></li>
+            <li><span class="muted">Ends</span><span>${UI.fmtDate(e.ends_at)}</span></li>
+            <li><span class="muted">Venue</span><span>${e.venue ? UI.esc(e.venue.name) : '—'}</span></li>
+            ${e.venue && e.venue.building
+              ? `<li><span class="muted">Building</span><span>${UI.esc(e.venue.building)}</span></li>` : ''}
+            <li><span class="muted">Speaker</span><span>${e.speaker ? UI.esc(e.speaker) : '—'}</span></li>
+            <li><span class="muted">Organiser</span><span>${e.organizer_name ? UI.esc(e.organizer_name) : '—'}</span></li>
+            <li><span class="muted">Certificate</span><span>${e.issues_certificate ? 'Yes' : 'No'}</span></li>
+            ${e.average_rating !== null && e.average_rating !== undefined
+              ? `<li><span class="muted">Rating</span><span>${e.average_rating} / 5</span></li>` : ''}
+          </ul>
+          <div class="spacer"></div>
+          <div class="small muted">Seats ${e.seats_taken} / ${e.capacity}${
+            e.waitlist_count ? ` · ${e.waitlist_count} waitlisted` : ''}</div>
+          ${UI.meter(e.seats_taken, e.capacity, UI.bandClass(100 * e.seats_taken / e.capacity))}
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('registerBtn')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    const res = await UI.guard(API.registerFor(EVENT_ID));
+    if (res) {
+      UI.toast(res.status === 'waitlisted'
+        ? `Added to the waitlist at position ${res.waitlist_position}`
+        : 'Registered — your QR code is on My Events', 'good');
+      loadEvent();
+    } else { ev.target.disabled = false; }
+  });
+
+  document.getElementById('cancelReg')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    if (await UI.guard(API.cancelRegistration(EVENT_ID))) {
+      UI.toast('Registration cancelled', 'good');
+      loadEvent();
+    } else { ev.target.disabled = false; }
+  });
+
+  document.getElementById('selfCheckIn')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    const res = await UI.guard(API.checkIn({ event_id: EVENT_ID, method: 'manual' }));
+    if (res) {
+      UI.toast('Checked in', 'good');
+      loadFeedback();
+    }
+    ev.target.disabled = false;
+  });
+
+  if (isLive || isPast) {
+    document.getElementById('livePanel').hidden = false;
+    loadLive();
+    if (isLive && !liveTimer) liveTimer = setInterval(loadLive, 10000);
+  }
+}
+
+async function loadLive() {
+  const body = document.getElementById('liveBody');
+  const s = await UI.guard(API.liveStatus(EVENT_ID), { loading: body });
+  if (!s) return;
+  const o = s.occupancy;
+  const series = await UI.guard(API.occupancySeries(EVENT_ID, 90));
+  const points = series ? series.points.filter((p) => p.zone === (Object.keys(o.zones)[0] || 'main'))
+    .map((p) => p.head_count) : [];
+
+  body.innerHTML = `
+    <div class="grid grid-2">
+      <div class="kpi"><div class="label">In the room</div>
+        <div class="value">${o.head_count}</div>
+        <div class="delta">${o.occupancy_percent}% of ${s.capacity} · ${UI.esc(o.band)}</div></div>
+      <div class="kpi"><div class="label">Scanned in</div>
+        <div class="value">${s.scanned_attendance}</div>
+        <div class="delta">${UI.pct(s.attendance_rate)} of ${s.confirmed_registrations} confirmed</div></div>
+    </div>
+    ${UI.meter(o.occupancy_percent, 100, UI.bandClass(o.occupancy_percent))}
+    ${s.alert ? `<div class="alert bad">${UI.esc(s.alert)}</div>` : ''}
+    ${points.length > 1 ? `<label>Occupancy over time</label>${UI.bars(points)}` : ''}
+    <label>Zones</label>
+    <div>${Object.entries(o.zones).map(([z, c]) =>
+      `<span class="chip">${UI.esc(z)}: ${c}</span>`).join('') || '<span class="muted small">No zone data</span>'}</div>
+    <p class="small muted" style="margin-top:10px">
+      ${UI.esc(s.reconciliation.note)} Counts come from on-venue edge processing; no video
+      leaves the venue and no identity is attached to a reading.
+    </p>`;
+}
+
+async function loadFeedback() {
+  const body = document.getElementById('feedbackBody');
+  const f = await UI.guard(API.feedbackAnalysis(EVENT_ID), { loading: body });
+  if (!f) return;
+
+  if (!f.responses) {
+    body.innerHTML = `<p class="muted">${UI.esc(f.note || 'No feedback yet.')}</p>`
+      + (SIGNED_IN ? feedbackForm() : '');
+    wireForm();
+    return;
+  }
+
+  const aspects = Object.entries(f.aspects || {});
+  body.innerHTML = `
+    <div class="grid grid-2">
+      <div class="kpi"><div class="label">Average rating</div>
+        <div class="value">${f.average_rating}</div><div class="delta">${f.responses} responses</div></div>
+      <div class="kpi"><div class="label">Response rate</div>
+        <div class="value">${UI.pct(f.response_rate)}</div><div class="delta">of attendees</div></div>
+    </div>
+    <label>Sentiment</label>
+    <div>${Object.entries(f.sentiment_split).map(([k, v]) =>
+      `${UI.sentimentChip(k)}<span class="small muted">${v}</span> `).join(' ')}</div>
+    <label>Aspect breakdown</label>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Aspect</th><th>Sentiment</th><th>Score</th><th>Mentions</th></tr></thead>
+      <tbody>${aspects.map(([name, a]) => `
+        <tr><td>${UI.esc(name.replace(/_/g, ' '))}</td>
+            <td>${UI.sentimentChip(a.label)}</td>
+            <td>${a.mean_score > 0 ? '+' : ''}${a.mean_score}</td>
+            <td>${a.mentions}</td></tr>`).join('')}</tbody></table></div>
+    ${f.sample_comments.length ? `<label>Representative comments</label>
+      ${f.sample_comments.map((c) => `
+        <div class="card card-tight" style="margin-bottom:6px">
+          ${UI.sentimentChip(c.label)} <span class="small muted">${c.rating}★</span>
+          <div class="small">${UI.esc(c.comment)}</div>
+        </div>`).join('')}` : ''}
+    ${SIGNED_IN ? feedbackForm() : ''}`;
+  wireForm();
+}
+
+function feedbackForm() {
+  return `
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <label for="fbRating">Leave feedback (checked-in attendees only)</label>
+    <div class="row">
+      <select id="fbRating" style="width:110px">
+        <option value="5">5 ★</option><option value="4">4 ★</option>
+        <option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option>
+      </select>
+      <input id="fbComment" placeholder="What worked, what did not?" style="flex:1">
+      <button class="btn btn-primary" id="fbSubmit" type="button">Submit</button>
+    </div>`;
+}
+
+function wireForm() {
+  document.getElementById('fbSubmit')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    const res = await UI.guard(API.submitFeedback(EVENT_ID, {
+      rating: parseInt(document.getElementById('fbRating').value, 10),
+      comment: document.getElementById('fbComment').value.trim(),
+    }));
+    if (res) {
+      UI.toast(`Thanks — analysed as ${res.sentiment_label}`, 'good');
+      loadFeedback();
+    } else { ev.target.disabled = false; }
+  });
+}
+
+async function loadSimilar() {
+  const el = document.getElementById('similar');
+  const rows = await UI.guard(API.similar(EVENT_ID, 3), { loading: el });
+  if (!rows) return;
+  el.innerHTML = rows.length
+    ? rows.map((r) => UI.eventCard(r.event, { score: r.score, reasons: r.reasons })).join('')
+    : '<div class="card"><p class="muted">No similar events found.</p></div>';
+}
+
+loadEvent();
+loadFeedback();
+loadSimilar();
+</script>
+{% endblock %}

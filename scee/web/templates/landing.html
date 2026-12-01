@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Smart College Event Ecosystem{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>One connected ecosystem for the<br><span>complete college event lifecycle</span></h1>
+  <p>
+    Event discovery, registration, intelligent assistance, attendance monitoring and
+    data-driven evaluation — in a single platform. This is a running implementation of
+    the SCEE architecture, not a mockup.
+  </p>
+  <div class="row">
+    <a class="btn btn-primary" href="/login">Sign in to the demo</a>
+    <a class="btn" href="/events">Browse events</a>
+    <a class="btn btn-ghost" href="/docs">API reference</a>
+  </div>
+</section>
+
+<div class="card">
+  <h3>Demo accounts</h3>
+  <p class="creds muted">
+    Password for all three: <code>scee12345</code>
+  </p>
+  <div class="grid grid-3">
+    <div class="card card-tight">
+      <strong>Student</strong>
+      <div class="creds"><code>student01@niu.edu.in</code></div>
+      <p class="small muted">Recommendations, registration, QR check-in, certificates.</p>
+    </div>
+    <div class="card card-tight">
+      <strong>Organiser</strong>
+      <div class="creds"><code>akarshit@niu.edu.in</code></div>
+      <p class="small muted">Create events, live occupancy, forecasts, post-event reports.</p>
+    </div>
+    <div class="card card-tight">
+      <strong>Administrator</strong>
+      <div class="creds"><code>admin@niu.edu.in</code></div>
+      <p class="small muted">Campus KPIs, model health, audit trail, role management.</p>
+    </div>
+  </div>
+</div>
+
+<div class="section-title">
+  <h2>What is implemented</h2>
+  <p>Every item below is live code you can exercise through the UI or the API.</p>
+</div>
+
+<div class="grid grid-3">
+  <div class="card feature">
+    <div class="ico">🎯</div>
+    <div>
+      <h4>Hybrid recommendation engine</h4>
+      <p>Item-item collaborative filtering, TF-IDF content similarity and contextual
+         signals, blended with cold-start fallback and explained reasons.</p>
+    </div>
+  </div>
+  <div class="card feature">
+    <div class="ico">💬</div>
+    <div>
+      <h4>Evara — RAG assistant</h4>
+      <p>Intent classification, retrieval over event records, FAQs and policies,
+         confidence scoring and escalation when it does not know.</p>
+    </div>
+  </div>
+  <div class="card feature">
+    <div class="ico">📊</div>
+    <div>
+      <h4>Aspect sentiment analysis</h4>
+      <p>Feedback scored across speaker, venue, content, time management and
+         organisation, with negation and contrastive-clause handling.</p>
+    </div>
+  </div>
+  <div class="card feature">
+    <div class="ico">🎥</div>
+    <div>
+      <h4>Edge crowd counting</h4>
+      <p>Venue devices post anonymised head counts over a signed channel. Density
+         bands, crowding alerts and scan-versus-vision reconciliation.</p>
+    </div>
+  </div>
+  <div class="card feature">
+    <div class="ico">📈</div>
+    <div>
+      <h4>Predictive analytics</h4>
+      <p>Ridge-regression attendance forecasts, no-show rates, waitlist sizing,
+         resource plans, budget break-even and calendar conflict detection.</p>
+    </div>
+  </div>
+  <div class="card feature">
+    <div class="ico">📝</div>
+    <div>
+      <h4>Post-event intelligence</h4>
+      <p>Automated reports combining attendance, occupancy, sentiment, operations,
+         category benchmarks and prioritised recommendations.</p>
+    </div>
+  </div>
+</div>
+
+<div class="section-title">
+  <h2>Five-layer architecture</h2>
+  <p><a href="/architecture">See the live status of each layer →</a></p>
+</div>
+
+<div class="grid grid-2">
+  <div>
+    <div class="layer">
+      <div class="lh"><span class="num">1</span><span class="lt">Presentation</span></div>
+      <div class="ld">Student dashboard, organiser console, admin portal, Evara widget.</div>
+    </div>
+    <div class="layer">
+      <div class="lh"><span class="num">2</span><span class="lt">API Gateway</span></div>
+      <div class="ld">JWT auth, RBAC, sliding-window rate limiting, request IDs, API versioning.</div>
+    </div>
+    <div class="layer">
+      <div class="lh"><span class="num">3</span><span class="lt">Microservices</span></div>
+      <div class="ld">Events, registrations, attendance, feedback, notifications,
+        certificates, analytics, reports, AI inference.</div>
+    </div>
+  </div>
+  <div>
+    <div class="layer">
+      <div class="lh"><span class="num">4</span><span class="lt">Data Platform</span></div>
+      <div class="ld">Relational store, repositories, TTL cache, TF-IDF vector index.</div>
+    </div>
+    <div class="layer">
+      <div class="lh"><span class="num">5</span><span class="lt">Infrastructure</span></div>
+      <div class="ld">Structured logging, async event bus, scheduled jobs, health probes.</div>
+    </div>
+    <div class="card card-tight">
+      <p class="small muted" style="margin:0">
+        Cloud components named in the synopsis — Kafka, Redis, Pinecone, PostgreSQL,
+        GPT-4o, YOLO — sit behind adapters. Local defaults run with zero external
+        services; set the matching environment variable to switch.
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Architecture · SCEE{% endblock %}
+
+{% block content %}
+<div class="section-title">
+  <h2>Five-layer architecture</h2>
+  <p class="muted">Live status, not a diagram</p>
+</div>
+
+<div class="card" id="health"><div class="loading">Probing…</div></div>
+
+<div class="spacer"></div>
+
+<div class="layer">
+  <div class="lh"><span class="num">1</span><span class="lt">Presentation</span>
+    <span class="chip">scee.web</span></div>
+  <div class="ld">
+    Server-rendered Jinja shells plus vanilla JS against the same REST surface a mobile
+    client would use. Pages: landing, login, student dashboard, event detail, organiser
+    console, admin portal, public certificate verification. No npm build step.
+  </div>
+</div>
+
+<div class="layer">
+  <div class="lh"><span class="num">2</span><span class="lt">API Gateway</span>
+    <span class="chip">scee.gateway · scee.api</span></div>
+  <div class="ld">
+    PBKDF2-SHA256 passwords, HS256 JWT in an HttpOnly cookie, role hierarchy
+    (student → organizer → admin), sliding-window rate limiting, request IDs, response
+    timing, security headers, versioned <code>/api/v1</code> routing. Edge devices
+    authenticate with an HMAC payload signature instead of a user token.
+  </div>
+</div>
+
+<div class="layer">
+  <div class="lh"><span class="num">3</span><span class="lt">Microservices</span>
+    <span class="chip">scee.services · scee.ai</span></div>
+  <div class="ld">
+    Ten service modules — auth, events, registrations, attendance, feedback,
+    notifications, certificates, analytics, reports, model registry — each owning one
+    bounded context and talking to the others through the event bus, never by reaching
+    into another service's tables.
+  </div>
+</div>
+
+<div class="layer">
+  <div class="lh"><span class="num">4</span><span class="lt">Data Platform</span>
+    <span class="chip">scee.data</span></div>
+  <div class="ld">
+    13 tables behind repository classes (the only code that writes SQL), a TTL cache,
+    and a numpy TF-IDF vector index serving both RAG retrieval and content similarity.
+  </div>
+</div>
+
+<div class="layer">
+  <div class="lh"><span class="num">5</span><span class="lt">Infrastructure</span>
+    <span class="chip">scee.infrastructure</span></div>
+  <div class="ld">
+    Structured logging, publish/subscribe event bus with a replay log, periodic job
+    scheduler (model refresh, event completion, reminders, certificate issue, report
+    generation) and health/readiness probes.
+  </div>
+</div>
+
+<div class="section-title">
+  <h2>Adapters: local default vs. the stack in the synopsis</h2>
+  <p class="muted">Each row is one environment variable away from the managed service</p>
+</div>
+
+<div class="card table-wrap">
+  <table>
+    <thead><tr><th>Concern</th><th>Running now</th><th>Synopsis target</th><th>Switch</th></tr></thead>
+    <tbody>
+      <tr><td>Database</td><td>SQLite</td><td>PostgreSQL</td>
+          <td class="mono">SCEE_DATABASE_URL</td></tr>
+      <tr><td>Cache</td><td>In-process TTL</td><td>Redis</td>
+          <td class="mono">SCEE_CACHE_URL</td></tr>
+      <tr><td>Messaging</td><td>In-process bus</td><td>Apache Kafka</td>
+          <td class="mono">SCEE_BUS_URL</td></tr>
+      <tr><td>Vectors</td><td>numpy TF-IDF</td><td>Pinecone</td>
+          <td class="mono">SCEE_VECTOR_BACKEND</td></tr>
+      <tr><td>LLM</td><td>Extractive (offline)</td><td>GPT-4o / Claude / Llama 3</td>
+          <td class="mono">SCEE_LLM_PROVIDER</td></tr>
+      <tr><td>Sentiment</td><td>Lexicon + rules</td><td>BERT aspect model</td>
+          <td class="mono">transformers installed</td></tr>
+      <tr><td>Crowd counting</td><td>Edge simulator</td><td>YOLO on edge device</td>
+          <td class="mono">ultralytics installed</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section-title"><h2>Recent event-bus traffic</h2></div>
+<div class="card" id="bus"><p class="muted small">Admin sign-in required to read the bus log.</p></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(async () => {
+  const el = document.getElementById('health');
+  try {
+    const [health, ready] = await Promise.all([
+      fetch('/health').then((r) => r.json()),
+      fetch('/ready').then((r) => r.json()),
+    ]);
+    el.innerHTML = `
+      <div class="grid grid-4">
+        <div class="kpi"><div class="label">Service</div>
+          <div class="value" style="font-size:18px">
+            <span class="status-dot up"></span>${UI.esc(health.status)}</div>
+          <div class="delta">v${UI.esc(health.version)} · ${UI.esc(health.env)}</div></div>
+        ${Object.entries(ready.checks).map(([name, state]) => `
+          <div class="kpi"><div class="label">${UI.esc(name)}</div>
+            <div class="value" style="font-size:18px">
+              <span class="status-dot ${state === 'ok' ? 'up' : 'down'}"></span>${UI.esc(state)}</div>
+            <div class="delta">${name === 'models' ? 'recommender · evara · forecaster' : ''}</div>
+          </div>`).join('')}
+      </div>`;
+  } catch (err) {
+    el.innerHTML = `<div class="alert bad">${UI.esc(err.message)}</div>`;
+  }
+
+  if (document.documentElement.dataset.role === 'admin') {
+    const box = document.getElementById('bus');
+    const data = await UI.guard(API.adminOverview());
+    if (!data) return;
+    const msgs = data.infrastructure.bus_recent;
+    box.innerHTML = `
+      <p class="small muted">${data.infrastructure.bus_processed} messages processed
+         since start.</p>
+      ${msgs.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Topic</th><th>Payload</th><th>When</th></tr></thead>
+        <tbody>${msgs.map((m) => `
+          <tr><td class="mono">${UI.esc(m.topic)}</td>
+              <td class="small muted">${UI.esc(JSON.stringify(m.payload).slice(0, 110))}</td>
+              <td class="small">${UI.relative(m.created_at)}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted small">No traffic yet.</p>'}`;
+  }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Verify Certificate · SCEE{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:620px;margin:40px auto">
+  <h3>Verify a participation certificate</h3>
+  <p class="small muted">
+    Certificates carry an HMAC verification hash. This endpoint recomputes it, so
+    anyone holding a serial can confirm authenticity without an account.
+  </p>
+  <label for="serial">Certificate serial</label>
+  <div class="row">
+    <input id="serial" value="{{ serial }}" placeholder="SCEE-00012-00034-A1B2C3" style="flex:1">
+    <button class="btn btn-primary" id="verifyBtn" type="button">Verify</button>
+  </div>
+  <div id="result"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function verify() {
+  const serial = document.getElementById('serial').value.trim();
+  const box = document.getElementById('result');
+  if (!serial) { box.innerHTML = '<div class="alert bad">Enter a serial number.</div>'; return; }
+  box.innerHTML = '<div class="loading">Verifying…</div>';
+  try {
+    const r = await API.verifyCertificate(serial);
+    box.innerHTML = r.valid
+      ? `<div class="alert good"><strong>Valid certificate.</strong></div>
+         <ul class="stack-list">
+           <li><span class="muted">Holder</span><span>${UI.esc(r.holder_name)}</span></li>
+           <li><span class="muted">Event</span><span>${UI.esc(r.event_title)}</span></li>
+           <li><span class="muted">Event date</span><span>${UI.esc(r.event_date || '—')}</span></li>
+           <li><span class="muted">Issued</span><span>${UI.esc(r.issued_at)}</span></li>
+           <li><span class="muted">Serial</span><span class="mono">${UI.esc(r.serial)}</span></li>
+           <li><span class="muted">Issuer</span><span>${UI.esc(r.issuer)}</span></li>
+         </ul>`
+      : `<div class="alert bad"><strong>Not valid.</strong> ${UI.esc(r.reason)}</div>`;
+  } catch (err) {
+    box.innerHTML = `<div class="alert bad">${UI.esc(err.message)}</div>`;
+  }
+}
+document.getElementById('verifyBtn').addEventListener('click', verify);
+document.getElementById('serial').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') verify();
+});
+if (document.getElementById('serial').value.trim()) verify();
+</script>
+{% endblock %}
